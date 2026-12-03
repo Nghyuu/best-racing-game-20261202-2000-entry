@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ember Ridge GP — a top-down circuit racer</title>
+<title>Dune Rush Rally</title>
 <style>
   html, body {
     margin: 0;
     padding: 0;
-    background: #10160f;
+    background: #1a120b;
     height: 100%;
     overflow: hidden;
   }
@@ -16,19 +16,21 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: sans-serif;
   }
-  canvas {
-    display: block;
+  #game {
     width: min(100vw, 177.78vh);
     height: min(100vh, 56.25vw);
-    background: #3f7a37;
-    cursor: pointer;
+    display: block;
+    background: #7ec8f2;
+  }
+  #test-result {
+    display: none;
   }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720"></canvas>
+<div id="test-result"></div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

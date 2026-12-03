@@ -1,70 +1,94 @@
-// Ember Ridge GP — keyboard and mouse input.
-// One job: turn key presses and clicks into a clean drive state.
+// Dune Rush Rally — keyboard, mouse and URL modes.
+// Arrow keys / WASD drive, Space boosts, P pauses, R restarts, Enter
+// starts. The title and results screens also have clickable buttons, so
+// the game plays with the mouse alone. URL queries switch on the
+// deterministic screenshot presets (?shot=...) and the scripted playtest
+// (?autotest=1); neither changes normal play.
 
-export function createInput(canvas) {
+const GAME_KEYS = [
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyP', 'KeyR', 'Enter',
+];
+
+export function makeInput() {
   const keys = new Set();
-  const clicks = [];
+  const pressed = new Set(); // keys hit since the last frame was read
 
-  const keyName = (event) => {
-    const k = event.key.toLowerCase();
-    return k === " " ? "space" : k;
-  };
-
-  window.addEventListener("keydown", (event) => {
-    const k = keyName(event);
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
-      event.preventDefault();
-    }
-    keys.add(k);
-  });
-  window.addEventListener("keyup", (event) => {
-    keys.delete(keyName(event));
-  });
-  window.addEventListener("blur", () => keys.clear());
-
-  canvas.addEventListener("mousedown", (event) => {
-    const rect = canvas.getBoundingClientRect();
-    clicks.push({
-      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-    });
-  });
+  function onKeyDown(e) {
+    if (GAME_KEYS.includes(e.code)) e.preventDefault();
+    if (!e.repeat) pressed.add(e.code);
+    keys.add(e.code);
+  }
+  function onKeyUp(e) {
+    keys.delete(e.code);
+  }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
 
   return {
-    keys,
-    clicks,
-    // Current drive intent, read once per frame.
-    driveState() {
-      const up = keys.has("arrowup") || keys.has("w");
-      const down = keys.has("arrowdown") || keys.has("s");
-      const left = keys.has("arrowleft") || keys.has("a");
-      const right = keys.has("arrowright") || keys.has("d");
-      return {
-        throttle: up ? 1 : 0,
-        brake: down ? 1 : 0,
-        steer: (left ? -1 : 0) + (right ? 1 : 0),
-      };
+    // Held down right now?
+    down(code) {
+      return keys.has(code);
     },
-    pressed(key) {
-      return keys.has(key.toLowerCase());
+    // Hit since the last call to consumePresses()?
+    consumePresses() {
+      const out = new Set(pressed);
+      pressed.clear();
+      return out;
     },
-    // Take and clear the clicks since the last frame.
-    takeClicks() {
-      return clicks.splice(0, clicks.length);
+    // Driving state for this frame.
+    drive() {
+      const throttle = this.down('ArrowUp') || this.down('ArrowRight') || this.down('KeyW') || this.down('KeyD') ? 1 : 0;
+      const brake = this.down('ArrowDown') || this.down('ArrowLeft') || this.down('KeyS') || this.down('KeyA') ? 1 : 0;
+      const boost = this.down('Space');
+      return { throttle, brake, boost };
+    },
+    // For the scripted playtest: pretend keys are held.
+    press(code) {
+      keys.add(code);
+      pressed.add(code);
+    },
+    release(code) {
+      keys.delete(code);
     },
   };
 }
 
-// A rectangular button in screen space. Drawn by the HUD, hit-tested here.
-export function createButton(x, y, width, height, label) {
+// Clickable rectangles drawn on the canvas (start / restart buttons).
+export function makeButtons() {
+  const buttons = [];
+  function onClick(e) {
+    const rect = e.target.getBoundingClientRect();
+    const scaleX = e.target.width / rect.width;
+    const scaleY = e.target.height / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    for (const b of buttons) {
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        b.onClick();
+        return;
+      }
+    }
+  }
   return {
-    x,
-    y,
-    width,
-    height,
-    label,
-    contains(px, py) {
-      return px >= x && px <= x + width && py >= y && py <= y + height;
+    register(list) {
+      buttons.length = 0;
+      buttons.push(...list);
+      return buttons;
     },
+    attach(canvas) {
+      canvas.addEventListener('click', onClick);
+    },
+  };
+}
+
+// Read the page's URL query once: ?shot=start|cover|race|jump|finish,
+// ?autotest=1, ?seed=1. Screenshot mode never changes normal play.
+export function readUrlModes() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    shot: params.get('shot') || null,
+    autotest: params.get('autotest') === '1',
+    seed: Number.parseInt(params.get('seed') || '', 10) || null,
   };
 }

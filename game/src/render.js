@@ -1,263 +1,353 @@
-// Ember Ridge GP — canvas drawing: the ridge, the road, the cars.
-// One job: paint one frame of the race from the game state.
+// Dune Rush Rally — everything the eye sees.
+// A side view of the desert: gradient sky, sun, far mesas drifting slower
+// than the near dunes (parallax), the racing line with tyre tracks, cacti
+// and rocks, the chequered start/finish gantry, and four rally cars drawn
+// from shapes alone — no images anywhere.
 
-import { CAR, VIEW_WIDTH, VIEW_HEIGHT, CAMERA_SCALE, mulberry32 } from "./config.js";
-import { track } from "./track.js";
+import { CONFIG, COLOURS } from './config.js';
+import { heightAt, slopeAt } from './terrain.js';
 
-// Deterministic scenery: a seeded scatter of trees and rocks so the
-// ridge looks the same every run. Items too close to the road are
-// dropped once, at load, so the frame loop never pays for the check.
-const scenery = (() => {
-  const rand = mulberry32(20261202);
-  const trees = [];
-  const rocks = [];
-  const clearOfRoad = (x, y, margin) => {
-    for (let i = 0; i < track.count; i += 4) {
-      const p = track.centre[i];
-      if (Math.hypot(p[0] - x, p[1] - y) < track.halfWidth + margin) return false;
-    }
-    return true;
-  };
-  for (let i = 0; i < 260; i++) {
-    const x = rand() * track.worldWidth;
-    const y = rand() * track.worldHeight;
-    if (clearOfRoad(x, y, 34)) {
-      trees.push({ x, y, size: 14 + rand() * 16, shade: rand() });
-    }
-  }
-  for (let i = 0; i < 60; i++) {
-    const x = rand() * track.worldWidth;
-    const y = rand() * track.worldHeight;
-    if (clearOfRoad(x, y, 40)) {
-      rocks.push({ x, y, size: 5 + rand() * 9 });
-    }
-  }
-  return { trees, rocks };
-})();
+const W = 1280;
+const H = 720;
 
-// The title camera pulls back to show the whole circuit at once, so
-// the track's shape reads from the cover shot.
-export const TITLE_CAMERA = { x: 1910, y: 1390, scale: 0.3 };
-
-function drawTree(ctx, tree) {
-  const shade = tree.shade;
-  ctx.fillStyle = shade > 0.66 ? "#1d5c2a" : shade > 0.33 ? "#256b31" : "#2e7d3a";
-  ctx.beginPath();
-  ctx.arc(tree.x, tree.y, tree.size, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#1a4d24";
-  ctx.beginPath();
-  ctx.arc(tree.x - tree.size * 0.25, tree.y - tree.size * 0.25, tree.size * 0.45, 0, Math.PI * 2);
-  ctx.fill();
+// World x (metres along the lap) to screen x, given the camera's left edge.
+export function worldToScreenX(wx, camLeft) {
+  return (wx - camLeft) * CONFIG.pixelsPerMetre;
 }
 
-function drawTrack(ctx) {
-  const c = track.centre;
-  const n = track.count;
+// World height (metres above the zero line) to screen y.
+export function worldToScreenY(wy) {
+  return CONFIG.groundScreenY - wy * CONFIG.pixelsPerMetre;
+}
 
-  // Asphalt ribbon.
+function drawSky(ctx, camX) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, COLOURS.skyTop);
+  g.addColorStop(0.55, COLOURS.skyMid);
+  g.addColorStop(1, COLOURS.skyLow);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Sun, fixed in the sky.
+  ctx.fillStyle = COLOURS.sun;
   ctx.beginPath();
-  for (let i = 0; i <= n; i++) {
-    const p = c[i % n];
-    if (i === 0) ctx.moveTo(p[0], p[1]);
-    else ctx.lineTo(p[0], p[1]);
-  }
-  ctx.closePath();
-  ctx.strokeStyle = "#33363d";
-  ctx.lineWidth = track.halfWidth * 2;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.stroke();
+  ctx.arc(1060, 110, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 217, 77, 0.25)';
+  ctx.beginPath();
+  ctx.arc(1060, 110, 70, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Red-and-white kerbs on both edges.
-  for (const side of [-1, 1]) {
+  // A few slow clouds, drifting slower than the world (parallax).
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  const cloudPeriod = 1100;
+  const cloudOff = -((camX * 0.12 % cloudPeriod) + cloudPeriod) % cloudPeriod;
+  for (let i = 0; i < 4; i++) {
+    const cx = cloudOff + i * cloudPeriod + (i % 2) * 260;
+    const cy = 90 + (i * 67) % 130;
     ctx.beginPath();
-    for (let i = 0; i <= n; i += 2) {
-      const p = c[i % n];
-      const h = track.heading[i % n];
-      const x = p[0] + -Math.sin(h) * side * track.halfWidth;
-      const y = p[1] + Math.cos(h) * side * track.halfWidth;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
+    ctx.ellipse(cx, cy, 70, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 45, cy + 6, 50, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 45, cy + 6, 48, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Far mesas, drifting slowly with the camera (parallax).
+  drawMesas(ctx, camX * 0.25, 640, COLOURS.mesaFar, 0.6);
+  drawMesas(ctx, camX * 0.45, 640, COLOURS.mesaNear, 0.85);
+}
+
+function drawMesas(ctx, offset, baseY, colour, scale) {
+  ctx.fillStyle = colour;
+  const period = 900;
+  const start = -((offset % period) + period) % period - period;
+  for (let x = start; x < W + period; x += period) {
+    // Flat-topped mesa: sloped sides, wide top, base buried below the dunes.
+    const top = baseY - 330 * scale;
+    const w = 420 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.lineTo(x + 70 * scale, top);
+    ctx.lineTo(x + w - 70 * scale, top);
+    ctx.lineTo(x + w, baseY);
     ctx.closePath();
-    ctx.strokeStyle = side < 0 ? "#c23b2e" : "#e8e4da";
-    ctx.lineWidth = 7;
+    ctx.fill();
+    // A smaller second butte beside it.
+    const bx = x + 520 * scale;
+    const btop = baseY - 210 * scale;
+    ctx.beginPath();
+    ctx.moveTo(bx, baseY);
+    ctx.lineTo(bx + 50 * scale, btop);
+    ctx.lineTo(bx + 220 * scale, btop);
+    ctx.lineTo(bx + 270 * scale, baseY);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// The dune surface: a filled band from the terrain line down to the
+// bottom of the screen, with a darker far dune behind it for depth.
+export function drawDunes(ctx, camLeft) {
+  const px = CONFIG.pixelsPerMetre;
+  const viewMetres = W / px + 4;
+
+  // Far dune ridge, a few metres higher and shifted, in a muted tone.
+  ctx.fillStyle = COLOURS.duneFar;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let sx = 0; sx <= W; sx += 8) {
+    const wx = camLeft + sx / px;
+    ctx.lineTo(sx, worldToScreenY(heightAt(wx + 90) * 0.55 + 26));
+  }
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Near dune: the racing surface.
+  const g = ctx.createLinearGradient(0, 380, 0, H);
+  g.addColorStop(0, COLOURS.sandTop);
+  g.addColorStop(1, COLOURS.sandDeep);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let sx = 0; sx <= W; sx += 8) {
+    const wx = camLeft + sx / px;
+    ctx.lineTo(sx, worldToScreenY(heightAt(wx)));
+  }
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tyre tracks: two dashed dark lines hugging the surface.
+  ctx.strokeStyle = COLOURS.tyreTrack;
+  ctx.lineWidth = 5;
+  ctx.setLineDash([16, 14]);
+  for (const lift of [0.4, -0.9]) {
+    ctx.beginPath();
+    for (let sx = 0; sx <= W; sx += 8) {
+      const wx = camLeft + sx / px;
+      const y = worldToScreenY(heightAt(wx)) + lift * px;
+      if (sx === 0) ctx.moveTo(sx, y);
+      else ctx.lineTo(sx, y);
+    }
     ctx.stroke();
   }
+  ctx.setLineDash([]);
+  void viewMetres;
+}
 
-  // Centre dashes.
-  ctx.beginPath();
-  for (let i = 0; i < n; i += 14) {
-    const a = c[i];
-    const b = c[(i + 7) % n];
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-  }
-  ctx.strokeStyle = "rgba(232, 228, 218, 0.5)";
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  // Checkered start / finish line across the road at sample 0.
-  const start = c[0];
-  const h = track.heading[0];
-  const nx = -Math.sin(h);
-  const ny = Math.cos(h);
-  const fx = Math.cos(h);
-  const fy = Math.sin(h);
-  const squares = 8;
-  const squareSize = (track.halfWidth * 2) / squares;
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < squares; col++) {
-      const light = (row + col) % 2 === 0;
-      ctx.fillStyle = light ? "#f2efe6" : "#141414";
-      const cx = start[0] + nx * (-track.halfWidth + col * squareSize) + fx * (row * 8 - 8);
-      const cy = start[1] + ny * (-track.halfWidth + col * squareSize) + fy * (row * 8 - 8);
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(h);
-      ctx.fillRect(0, 0, squareSize, 8);
-      ctx.restore();
+function drawScenery(ctx, camLeft, items) {
+  const px = CONFIG.pixelsPerMetre;
+  const L = CONFIG.trackLength;
+  for (const item of items) {
+    // Each item repeats every lap: draw the copies near the camera.
+    const k0 = Math.floor((camLeft - item.x) / L);
+    for (const k of [k0, k0 + 1]) {
+      const wx = item.x + k * L;
+      const sx = worldToScreenX(wx, camLeft);
+      if (sx < -80 || sx > W + 80) continue;
+      const groundY = worldToScreenY(heightAt(wx));
+      const sy = groundY + item.off * 0.35;
+      const s = item.size;
+      if (item.kind === 'cactus') drawCactus(ctx, sx, sy, s);
+      else if (item.kind === 'rock') drawRock(ctx, sx, sy, s);
+      else drawBush(ctx, sx, sy, s);
     }
   }
 }
 
-function drawCar(ctx, car, color, dark, label) {
-  ctx.save();
-  ctx.translate(car.x, car.y);
-  ctx.rotate(car.heading);
+function drawCactus(ctx, x, y, s) {
+  ctx.fillStyle = COLOURS.cactus;
+  const w = 10 * s;
+  const h = 46 * s;
+  ctx.fillRect(x - w / 2, y - h, w, h);
+  ctx.fillRect(x - w * 1.5, y - h * 0.62, w * 0.9, h * 0.16);
+  ctx.fillRect(x - w * 1.5, y - h * 0.62, w * 0.5, h * 0.34);
+  ctx.fillRect(x + w * 0.6, y - h * 0.45, w * 0.9, h * 0.16);
+  ctx.fillRect(x + w * 1.1, y - h * 0.45, w * 0.5, h * 0.26);
+  ctx.fillStyle = COLOURS.cactusDark;
+  ctx.fillRect(x - w / 2, y - h, 2, h);
+}
 
-  // Shadow.
-  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+function drawRock(ctx, x, y, s) {
+  ctx.fillStyle = COLOURS.rock;
   ctx.beginPath();
-  ctx.ellipse(2, 4, CAR.length / 2 + 2, CAR.width / 2 + 2, 0, 0, Math.PI * 2);
+  ctx.moveTo(x - 16 * s, y);
+  ctx.lineTo(x - 10 * s, y - 14 * s);
+  ctx.lineTo(x + 6 * s, y - 17 * s);
+  ctx.lineTo(x + 18 * s, y - 6 * s);
+  ctx.lineTo(x + 14 * s, y);
+  ctx.closePath();
   ctx.fill();
+}
 
-  // Body: a long-nose silhouette with a cabin hump.
-  ctx.fillStyle = color;
+function drawBush(ctx, x, y, s) {
+  ctx.fillStyle = '#8a7a3a';
   ctx.beginPath();
-  ctx.roundRect(-CAR.length / 2, -CAR.width / 2, CAR.length, CAR.width, 6);
+  ctx.arc(x, y - 6 * s, 12 * s, 0, Math.PI * 2);
+  ctx.arc(x + 10 * s, y - 3 * s, 8 * s, 0, Math.PI * 2);
+  ctx.arc(x - 10 * s, y - 3 * s, 8 * s, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = dark;
-  ctx.beginPath();
-  ctx.roundRect(-CAR.length / 2 + 3, -CAR.width / 2, 7, CAR.width, 3);
-  ctx.fill();
-  // Cabin.
-  ctx.fillStyle = "#101418";
-  ctx.beginPath();
-  ctx.roundRect(-4, -CAR.width / 2 + 3, 13, CAR.width - 6, 4);
-  ctx.fill();
-  // Nose stripe.
-  ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-  ctx.fillRect(CAR.length / 2 - 8, -2, 6, 4);
-  // Wheels.
-  ctx.fillStyle = "#0c0c0c";
-  const wheelW = 9;
-  const wheelH = 4;
-  for (const wx of [-11, 10]) {
-    for (const wy of [-CAR.width / 2 - 1, CAR.width / 2 - 3]) {
-      ctx.fillRect(wx, wy, wheelW, wheelH);
+}
+
+// The start/finish gantry: poles, a chequered banner, and a flag line on
+// the sand. Drawn wherever the line falls on screen (it repeats per lap).
+function drawGantry(ctx, camLeft) {
+  const L = CONFIG.trackLength;
+  const k0 = Math.floor(camLeft / L);
+  for (const k of [k0, k0 + 1]) {
+    const wx = k * L;
+    const sx = worldToScreenX(wx, camLeft);
+    if (sx < -90 || sx > W + 90) continue;
+    const gy = worldToScreenY(heightAt(wx));
+    const top = gy - 11 * CONFIG.pixelsPerMetre;
+    ctx.strokeStyle = COLOURS.flagPole;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(sx - 34, gy);
+    ctx.lineTo(sx - 34, top);
+    ctx.moveTo(sx + 34, gy);
+    ctx.lineTo(sx + 34, top);
+    ctx.stroke();
+    // Chequered banner.
+    const cell = 8.5;
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 2; j++) {
+        ctx.fillStyle = (i + j) % 2 === 0 ? '#111111' : '#ffffff';
+        ctx.fillRect(sx - 34 + i * cell, top + j * cell, cell, cell);
+      }
     }
-  }
-  // Number plate on the roof.
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 9px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, 1, 0.5);
-  ctx.restore();
-}
-
-function drawEffects(ctx, car) {
-  for (const d of car.dust) {
-    const alpha = (d.life / d.maxLife) * 0.4;
-    ctx.fillStyle = `rgba(190, 175, 150, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, d.size * (1.6 - d.life / d.maxLife), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (const s of car.sparks) {
-    const alpha = s.life / s.maxLife;
-    ctx.fillStyle = `rgba(255, 214, 90, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, 2.2, 0, Math.PI * 2);
-    ctx.fill();
+    // Chequered line painted across the sand.
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#111111' : '#ffffff';
+      ctx.fillRect(sx - 3, gy + 2 + i * 4, 6, 4);
+    }
+    // "FINISH" tag above the banner.
+    ctx.fillStyle = '#111111';
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('FINISH', sx, top - 8);
   }
 }
 
-// Paint the world: grass, scenery, road, effects, cars. `camera` is
-// an optional { x, y, scale }; without one the camera follows the
-// player car.
-export function drawWorld(ctx, game, camera) {
-  const focusX = camera ? camera.x : game.player.x;
-  const focusY = camera ? camera.y : game.player.y;
-  const scale = camera ? camera.scale : CAMERA_SCALE;
+// A side-view rally car: body, cabin, spoiler, and two spinning wheels.
+// squash (0..1) compresses the body on landing; tilt follows the slope.
+export function drawCar(ctx, sx, groundY, opts) {
+  const { colour, body, tilt, squash, wheelSpin, airborne, name } = opts;
   ctx.save();
-  ctx.translate(VIEW_WIDTH / 2, VIEW_HEIGHT / 2);
-  ctx.scale(scale, scale);
-  ctx.translate(-focusX, -focusY);
+  ctx.translate(sx, groundY);
+  ctx.rotate(tilt);
+  const squashPx = squash * 5;
+  ctx.translate(0, squashPx);
 
-  // Grass.
-  ctx.fillStyle = "#3f7a37";
-  ctx.fillRect(
-    focusX - VIEW_WIDTH,
-    focusY - VIEW_HEIGHT,
-    VIEW_WIDTH * 2,
-    VIEW_HEIGHT * 2,
-  );
-  // Mown stripes across the whole world for texture.
-  ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
-  for (let y = 0; y < track.worldHeight; y += 160) {
-    ctx.fillRect(0, y, track.worldWidth, 80);
-  }
-
-  for (const rock of scenery.rocks) {
-    ctx.fillStyle = "#8d8d84";
-    ctx.beginPath();
-    ctx.arc(rock.x, rock.y, rock.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (const tree of scenery.trees) {
-    drawTree(ctx, tree);
-  }
-
-  drawTrack(ctx);
-
-  // Effects under the cars, then the cars in race order.
-  const allCars = [game.player, ...game.rivals];
-  for (const car of allCars) drawEffects(ctx, car);
-  for (const car of game.rivals) {
-    drawCar(ctx, car, car.color, car.dark, car.name[0]);
-  }
-  drawCar(ctx, game.player, game.player.color, game.player.dark, "1");
-
+  // Shadow on the sand (fades and shrinks while airborne).
   ctx.restore();
+  ctx.save();
+  ctx.fillStyle = airborne ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(sx, groundY + 4, airborne ? 34 : 44, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(sx, groundY);
+  ctx.rotate(tilt);
+  ctx.translate(0, squashPx);
+
+  const lift = airborne ? -6 : 0;
+  ctx.translate(0, lift);
+
+  // Body.
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(-42, -8);
+  ctx.lineTo(-40, -20);
+  ctx.lineTo(-18, -24);
+  ctx.lineTo(2, -24);
+  ctx.lineTo(16, -20);
+  ctx.lineTo(38, -14);
+  ctx.lineTo(42, -8);
+  ctx.closePath();
+  ctx.fill();
+  // Cabin and window.
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.moveTo(-16, -24);
+  ctx.lineTo(-6, -36);
+  ctx.lineTo(14, -36);
+  ctx.lineTo(22, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#bfe6f7';
+  ctx.fillRect(-4, -33, 14, 8);
+  // Spoiler.
+  ctx.fillStyle = '#222222';
+  ctx.fillRect(-46, -26, 12, 4);
+  ctx.fillRect(-44, -26, 3, 10);
+  // Number roundel.
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-24, -15, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111111';
+  ctx.font = 'bold 9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(name === 'YOU' ? '1' : name[0], -24, -12);
+
+  // Wheels, spinning with the road.
+  drawWheel(ctx, -24, -6, wheelSpin);
+  drawWheel(ctx, 24, -6, wheelSpin);
+  ctx.restore();
+
+  // Name tag above the car.
+  ctx.fillStyle = 'rgba(12, 20, 28, 0.65)';
+  const tw = ctx.measureText(name).width + 12;
+  ctx.fillRect(sx - tw / 2, groundY - 62 - lift * 0 + (airborne ? -10 : 0), tw, 16);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(name, sx, groundY - 50 + (airborne ? -10 : 0));
 }
 
-// Speed lines at the screen edges when the player is flat out. The
-// pattern is seeded from the race clock, never the wall clock, so a
-// frozen screenshot scene renders the same lines every time.
-export function drawSpeedLines(ctx, speedKmh, seedMs) {
-  if (speedKmh < 150) return;
-  const strength = Math.min(1, (speedKmh - 150) / 90);
-  ctx.save();
-  ctx.strokeStyle = `rgba(255, 255, 255, ${0.25 * strength})`;
+function drawWheel(ctx, x, y, spin) {
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath();
+  ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d8d8d8';
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#888888';
   ctx.lineWidth = 2;
-  const rand = mulberry32(Math.floor(seedMs / 90));
-  for (let i = 0; i < 10; i++) {
-    const edge = rand();
-    const y = rand() * VIEW_HEIGHT;
-    const x = rand() * VIEW_WIDTH;
-    const len = 30 + rand() * 60;
-    ctx.beginPath();
-    if (edge < 0.5) {
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + len, y);
-    } else {
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + len);
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(x + Math.cos(spin) * 9, y + Math.sin(spin) * 9);
+  ctx.lineTo(x - Math.cos(spin) * 9, y - Math.sin(spin) * 9);
+  ctx.stroke();
 }
+
+// Dust puffs behind a working car.
+export function drawDust(ctx, particles) {
+  for (const p of particles) {
+    ctx.fillStyle = `rgba(214, 178, 120, ${p.life.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(p.sx, p.sy, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Full scene for one frame.
+export function drawScene(ctx, camLeft, scenery, cars, particles) {
+  drawSky(ctx, camLeft);
+  drawDunes(ctx, camLeft);
+  drawScenery(ctx, camLeft, scenery);
+  drawGantry(ctx, camLeft);
+  drawDust(ctx, particles);
+  for (const car of cars) {
+    const sx = worldToScreenX(car.wx, camLeft);
+    if (sx < -100 || sx > W + 100) continue;
+    const groundY = worldToScreenY(heightAt(car.wx) + car.yOff);
+    drawCar(ctx, sx, groundY, car.opts);
+  }
+}
+
+export { slopeAt };

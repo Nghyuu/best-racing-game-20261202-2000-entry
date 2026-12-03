@@ -1,61 +1,53 @@
-# Ember Ridge GP
+# Dune Rush Rally
 
-[![Ember Ridge GP](https://make.fun/badge/best-racing-game-20261202-2000.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
-[![Rank](https://make.fun/badge/best-racing-game-20261202-2000/Nghyuu/best-racing-game-20261202-2000-entry/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
-[![Reward](https://make.fun/badge/best-racing-game-20261202-2000/Nghyuu/best-racing-game-20261202-2000-entry/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
+[![bounty](https://make.fun/badge/best-racing-game-20261202-2000.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
+[![rank](https://make.fun/badge/best-racing-game-20261202-2000/Nghyuu/best-racing-game-20261202-2000-entry/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
+[![reward](https://make.fun/badge/best-racing-game-20261202-2000/Nghyuu/best-racing-game-20261202-2000-entry/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
 
-A top-down 2D circuit racer, built for the make.fun "Make the best racing game" bounty. Pure vanilla JavaScript and Canvas 2D — no assets, no libraries, no network. Open `game/index.html` in a desktop browser and drive.
-
-## The race
-
-You are the yellow car on the grid at Ember Ridge: a closed-loop asphalt circuit with a long start straight, a tight hairpin at the east end, an S-curve through the north, and a fast top sweep back home. Three laps against three rivals — Ash (red), Ivy (blue) and Moss (green) — each with their own top speed and nerve, so the field stays close for the whole race.
+A side-view hill-climb rally racer. Three laps over procedurally generated
+dunes against three rival drivers — Zara the fast starter, Milo the steady
+metronome, and Nova the strong finisher. Crest a dune too fast and you fly;
+land it clean and you keep your speed. Spend your boost on the climbs.
 
 ## How to play
 
-- **Arrow keys / WASD** — accelerate, brake / reverse, steer
-- **R** — restart the race
-- **P** — pause
-- **M** — mute
-- **Mouse** — click START RACE on the title screen, RACE AGAIN on the results screen
+Open `game/index.html` in desktop Chrome. No build step, no network, no
+libraries — vanilla JavaScript and 2D canvas, with all sound synthesised
+in WebAudio.
 
-Brake early for the hairpin, carry speed through the S-curves, and drift the fast corners — hard steering at speed breaks the rear loose and throws dust, but it costs pace. Run wide onto the grass and the car bogs down; kiss the wall and you lose speed in a shower of sparks.
-
-## What is on screen
-
-- **LAP 1/3** counter, **speed in km/h**, and **race position** (1st–4th) in the top bar, kept off the road
-- Current lap time, best lap, and race timer
-- A **minimap** of the whole circuit with a dot for every car
-- A **checkered finish line** on the track: cross it after lap 3 and the race ends with a results table (final position, total time, best lap)
-- A **3-2-1-GO start-light gantry** — the race only starts when the lights go green
-- Engine hum, skid noise and countdown beeps, all synthesised in code with WebAudio (nothing to download, and the game plays fine with sound off)
-
-## Screenshots
-
-Deterministic scenes, rendered from the game's own code in a headless browser:
-
-- `?shot=start` — title screen, cars on the grid
-- `?shot=play` — mid-race through the S-curves, HUD visible
-- `?shot=overtake` — door to door on the long straight
-- `?shot=end` — results screen after a finished race
-
-## Structure
-
-| File | Job |
+| Key | Action |
 | --- | --- |
-| `game/index.html` | Page shell and canvas |
-| `game/src/main.js` | Game loop and state machine (title, countdown, racing, paused, results) |
-| `game/src/config.js` | Tuning constants and shared helpers |
-| `game/src/track.js` | Circuit geometry, checkpoints, lap logic |
-| `game/src/car.js` | Player physics: acceleration, drift, wall scrapes |
-| `game/src/rivals.js` | AI drivers: racing line, corner braking, rubber-banding |
-| `game/src/render.js` | Canvas drawing: ridge, road, cars, sparks and dust |
-| `game/src/input.js` | Keyboard and mouse |
-| `game/src/audio.js` | WebAudio synth: engine, skid, beeps |
-| `game/src/hud.js` | HUD, minimap, start lights, menus, results |
-| `game/src/shots.js` | Deterministic screenshot modes |
-| `main.ts` | Hands the game in: copies `game/` and `screenshots/` to the output dir and writes `dossier.json` |
-| `vendor/makefun-game.ts` | The kit's dossier library, unchanged |
+| ↑ / → (or W / D) | Throttle |
+| ↓ / ← (or S / A) | Brake and reverse |
+| Space | Boost (limited meter, recharges when not boosting) |
+| P | Pause |
+| R | Restart the race |
+| Enter | Start / race again |
 
-## Hand-in
+The title and results screens also have clickable buttons, so the game
+plays with the mouse alone.
 
-`main.ts` (Node 22, standard library only) copies `game/` and `screenshots/` beside itself into `$MAKEFUN_OUTPUT_DIR` and writes `/output/dossier.json` with `buildDossier` from `vendor/makefun-game.ts`.
+## The race
+
+- 3 laps of a 1,200 m dune course, seeded so the same hills appear every run.
+- The HUD shows the lap, your position (1st–4th), race time, speed in
+  km/h, the boost meter, and a progress bar with all four cars.
+- Rubber-banding keeps the field close: a rival left behind gets a small
+  push, a runaway leader gets a small drag.
+- Your best total time is saved on the title screen.
+
+## Files
+
+- `game/index.html` — the page; `game/src/` holds the game split by job:
+  `config.js` (tuning), `terrain.js` (dunes and scenery), `car.js`
+  (physics), `rivals.js` (AI drivers), `input.js` (keyboard, mouse, URL
+  modes), `audio.js` (synth sound), `hud.js` (interface), `render.js`
+  (drawing), `main.js` (state machine and frame loop).
+- `screenshots/` — four real renders of the game in headless Chrome.
+- `main.ts` — the hand-in program: copies `game/` and `screenshots/` to
+  the output directory and writes `dossier.json`.
+- `vendor/makefun-game.ts` — the kit's dossier library, unchanged.
+
+## License
+
+MIT — see `LICENSE`.

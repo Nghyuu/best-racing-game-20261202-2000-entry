@@ -1,92 +1,77 @@
-// Ember Ridge GP — the hand-in program.
+// Dune Rush Rally — the hand-in program.
 //
-// Copies game/ and screenshots/ from beside this file into the output
-// directory and writes /output/dossier.json with buildDossier from the
-// kit's library. Node 22, standard library only.
-//
-// The output directory comes from MAKEFUN_OUTPUT_DIR and nowhere else:
-// there is no ./output fallback, because the grader runs as uid 65534
-// and a fallback write into the build directory bars the entry.
+// Copies game/ and screenshots/ from this repository into the output
+// directory and writes the dossier the make.fun library builds from them.
+// Runs on Node 22 with the standard library only; it takes no arguments
+// and reads no network. Outside the grader, MAKEFUN_OUTPUT_DIR stands in
+// for /output, and the program refuses to run without it.
 
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-import {
-  mkdirSync,
-  readdirSync,
-  writeFileSync,
-  copyFileSync,
-  chmodSync,
-} from "node:fs";
-import { buildDossier, DossierError } from "./vendor/makefun-game.ts";
+import { copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync, chmodSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildDossier } from './vendor/makefun-game.ts';
 
-const REPO_ROOT = dirname(fileURLToPath(import.meta.url));
+// Where this program lives, resolved from its own URL so the working
+// directory never matters.
+const repoRoot = dirname(fileURLToPath(import.meta.url));
 
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR;
-if (!OUTPUT_DIR) {
-  throw new Error("MAKEFUN_OUTPUT_DIR is unset: refusing to write anywhere else");
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR;
+if (!outputDir) {
+  throw new Error('MAKEFUN_OUTPUT_DIR is not set: it must name the directory to hand the entry in to');
 }
 
-// The gate's caps, from the competition brief.
-const DOSSIER_CAPS = {
+function copyTree(sourceDir, targetDir) {
+  mkdirSync(targetDir, { recursive: true });
+  for (const name of readdirSync(sourceDir)) {
+    const source = join(sourceDir, name);
+    const target = join(targetDir, name);
+    const info = statSync(source);
+    if (info.isDirectory()) {
+      copyTree(source, target);
+    } else if (info.isFile()) {
+      copyFileSync(source, target);
+    }
+    // Anything else (a symlink, a socket) is left behind: the hand-in
+    // holds plain files and directories only.
+  }
+}
+
+function chmodFiles(dir) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    const info = statSync(path);
+    if (info.isDirectory()) {
+      chmodFiles(path);
+    } else if (info.isFile()) {
+      try {
+        chmodSync(path, 0o644);
+      } catch {
+        // A file that cannot be chmodded keeps its mode; the hand-in
+        // does not depend on it.
+      }
+    }
+  }
+}
+
+// The output directory itself is created, never removed, and its own mode
+// is never touched: only the files inside it are set to 0644.
+mkdirSync(outputDir, { recursive: true });
+copyTree(join(repoRoot, 'game'), join(outputDir, 'game'));
+copyTree(join(repoRoot, 'screenshots'), join(outputDir, 'screenshots'));
+
+const dossier = buildDossier(repoRoot, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 48 * 1024 * 1024,
   game_path_max_bytes: 1000,
-};
+});
+writeFileSync(join(outputDir, 'dossier.json'), dossier);
 
-// Copy a directory tree, file by file. Creates destination folders as
-// needed and leaves the source tree untouched. Every file copied out
-// is chmodded 0644 only; directory permissions are never touched, and
-// the output directory itself is never chmodded at all.
-function copyTree(sourceDir, destDir) {
-  mkdirSync(destDir, { recursive: true });
-  for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
-    const sourcePath = join(sourceDir, entry.name);
-    const destPath = join(destDir, entry.name);
-    if (entry.isDirectory()) {
-      copyTree(sourcePath, destPath);
-    } else if (entry.isFile()) {
-      copyFileSync(sourcePath, destPath);
-      try {
-        chmodSync(destPath, 0o644);
-      } catch {
-        // A file we cannot chmod still counts as copied; the grader
-        // reads it either way.
-      }
-    } else {
-      throw new Error(`refusing to copy non-regular entry: ${sourcePath}`);
-    }
-  }
+chmodFiles(join(outputDir, 'game'));
+chmodFiles(join(outputDir, 'screenshots'));
+try {
+  chmodSync(join(outputDir, 'dossier.json'), 0o644);
+} catch {
+  // See above: a failed chmod is not fatal to the hand-in.
 }
-
-function main() {
-  // Make the output directory (recursive only — never delete it).
-  mkdirSync(OUTPUT_DIR, { recursive: true });
-
-  copyTree(join(REPO_ROOT, "game"), join(OUTPUT_DIR, "game"));
-  copyTree(join(REPO_ROOT, "screenshots"), join(OUTPUT_DIR, "screenshots"));
-
-  let dossier;
-  try {
-    dossier = buildDossier(OUTPUT_DIR, DOSSIER_CAPS);
-  } catch (error) {
-    if (error instanceof DossierError) {
-      console.error(`dossier refused: ${error.message}`);
-      process.exit(1);
-    }
-    throw error;
-  }
-
-  const dossierPath = join(OUTPUT_DIR, "dossier.json");
-  writeFileSync(dossierPath, dossier);
-  try {
-    chmodSync(dossierPath, 0o644);
-  } catch {
-    // See above: the write already landed.
-  }
-
-  console.log(`wrote ${dossierPath} (${dossier.length} bytes)`);
-}
-
-main();

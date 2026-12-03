@@ -1,89 +1,95 @@
-// Ember Ridge GP — tuning constants and shared helpers.
-// One job: every number the rest of the game tunes against lives here.
+// Dune Rush Rally — shared tuning and race setup.
+// One place for every number the rest of the game agrees on, so a tweak
+// here retunes the whole rally without hunting through the other files.
 
-export const VIEW_WIDTH = 1280;
-export const VIEW_HEIGHT = 720;
+export const CONFIG = {
+  // Race shape: three laps of a 1,200 metre dune course.
+  trackLength: 1200,
+  laps: 3,
+  // Deterministic course seed: the same dunes every run, every machine.
+  seed: 20261203,
 
-export const WORLD_WIDTH = 3600;
-export const WORLD_HEIGHT = 2400;
+  // Player physics, in metres and seconds.
+  gravity: 26,
+  engineAccel: 7.5,
+  brakeDecel: 13,
+  reverseAccel: 5,
+  drag: 0.006,
+  rollingDrag: 0.35,
+  maxSpeed: 38, // ~137 km/h
+  maxReverse: 9,
+  boostAccel: 9,
+  boostTopSpeed: 47, // ~169 km/h
+  boostDrain: 34, // meter points per second while boosting
+  boostRecharge: 13, // meter points per second while not boosting
+  slopePull: 5.2, // how much a hill slows or speeds the car
+  launchSpeed: 5.5, // upward ground-speed needed to leave a crest airborne
+  airDrag: 0.35, // speed lost per second while flying
+  landingLoss: 0.12, // fraction of speed lost on a hard landing
 
-export const TOTAL_LAPS = 3;
-export const RIVAL_COUNT = 3;
-
-// Track shape: control points for the closed Catmull-Rom loop.
-// The loop runs clockwise: a long start straight, a tight hairpin at
-// the east end, an S-curve through the north, and a fast top sweep.
-export const TRACK_POINTS = [
-  [700, 1950],
-  [1500, 1960],
-  [2400, 1950],
-  [3050, 1900],
-  [3340, 1680],
-  [3300, 1300],
-  [3050, 1080],
-  [2620, 1120],
-  [2250, 960],
-  [1750, 820],
-  [1200, 840],
-  [760, 1010],
-  [480, 1330],
-  [500, 1720],
-];
-
-export const TRACK_HALF_WIDTH = 58;
-export const TRACK_SAMPLES = 720;
-
-// Car physics, in pixels and seconds.
-export const CAR = {
-  length: 34,
-  width: 18,
-  radius: 15,
-  accel: 400,
-  brake: 620,
-  reverseAccel: 260,
-  maxSpeed: 560,
-  maxReverse: 170,
-  drag: 0.55,
-  grassDrag: 2.6,
-  steerRate: 2.9,
-  grip: 8.5,
-  driftGrip: 3.2,
-  driftSpeedLoss: 0.5,
+  // Camera and view.
+  pixelsPerMetre: 7,
+  groundScreenY: 560, // screen y of terrain height 0
+  playerScreenX: 330, // where the player car sits on screen
 };
 
-// Rival drivers: name, colour, top speed factor, cornering nerve.
-export const DRIVERS = [
-  { name: "YOU", color: "#ffcf3d", dark: "#c79a12", topSpeed: 1.0, nerve: 1.0 },
-  { name: "ASH", color: "#ff5a4e", dark: "#b3271f", topSpeed: 0.985, nerve: 0.97 },
-  { name: "IVY", color: "#4ecbff", dark: "#1d7fb0", topSpeed: 0.965, nerve: 1.0 },
-  { name: "MOSS", color: "#7ee081", dark: "#3d8f43", topSpeed: 0.945, nerve: 0.94 },
+export const COLOURS = {
+  skyTop: '#7ec8f2',
+  skyMid: '#bfe6f7',
+  skyLow: '#ffe3a3',
+  sun: '#ffd94d',
+  mesaFar: '#c98d5f',
+  mesaNear: '#a96f45',
+  duneFar: '#e0a866',
+  duneNear: '#d18f4a',
+  sandTop: '#f2c078',
+  sandDeep: '#c07f36',
+  tyreTrack: '#8a5a28',
+  rock: '#7a6a5c',
+  cactus: '#3f8f4f',
+  cactusDark: '#2f703c',
+  flagPole: '#3a3a3a',
+  hudPanel: 'rgba(12, 20, 28, 0.72)',
+  hudText: '#ffffff',
+  hudAccent: '#ffd94d',
+  boostFull: '#37d67a',
+  boostLow: '#ff5a4d',
+};
+
+// The four cars on the grid. The player is always the orange rally car;
+// each rival has a distinct colour and a different way of racing.
+export const RIVALS = [
+  {
+    name: 'ZARA',
+    colour: '#e23b3b',
+    body: '#c22f2f',
+    // Fast starter: jumps off the line, fades a little late on.
+    baseSpeed: 32.0,
+    startBoost: 1.09,
+    finishBoost: 0.97,
+  },
+  {
+    name: 'MILO',
+    colour: '#2f7fe2',
+    body: '#2563b8',
+    // Steady: the same pace all race, never rattled.
+    baseSpeed: 32.8,
+    startBoost: 1.0,
+    finishBoost: 1.0,
+  },
+  {
+    name: 'NOVA',
+    colour: '#8a4fd0',
+    body: '#6f3ab0',
+    // Strong finisher: saves it, then hunts everyone down on lap 3.
+    baseSpeed: 32.2,
+    startBoost: 0.96,
+    finishBoost: 1.1,
+  },
 ];
 
-export const CAMERA_SCALE = 0.62;
-export const KMH_PER_PX_S = 0.36;
-
-// Small deterministic RNG so screenshot modes render identically.
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function nextRandom() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function clamp(value, low, high) {
-  return value < low ? low : value > high ? high : value;
-}
-
-export function wrapAngle(angle) {
-  while (angle > Math.PI) angle -= Math.PI * 2;
-  while (angle < -Math.PI) angle += Math.PI * 2;
-  return angle;
-}
-
-export function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
+export const PLAYER = {
+  name: 'YOU',
+  colour: '#ff8c1a',
+  body: '#e56f00',
+};

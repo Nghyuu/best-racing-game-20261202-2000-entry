@@ -1,348 +1,155 @@
-// Ember Ridge GP — heads-up display, minimap and menus.
-// One job: everything drawn in screen space, kept off the road.
+// Dune Rush Rally — the interface.
+// Big, high-contrast panels that stay off the road: lap and position top
+// left, race time top centre, speed bottom right, boost beside it, and a
+// progress bar along the bottom showing all four cars. Title, countdown,
+// pause and results are overlays on the same scene.
 
-import { VIEW_WIDTH, VIEW_HEIGHT, TOTAL_LAPS } from "./config.js";
-import { track, raceProgress } from "./track.js";
-import { playerSpeedKmh } from "./car.js";
+import { CONFIG, COLOURS } from './config.js';
 
-export function formatRaceTime(seconds) {
-  if (seconds === null || seconds === undefined || !isFinite(seconds)) return "--:--.---";
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds - minutes * 60;
-  const whole = Math.floor(rest);
-  const millis = Math.floor((rest - whole) * 1000);
-  return `${minutes}:${String(whole).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
-}
+const W = 1280;
+const H = 720;
 
-function ordinal(position) {
-  return ["1st", "2nd", "3rd", "4th"][position - 1] || `${position}th`;
-}
-
-// Race order right now, by road covered (laps + fraction).
-export function raceOrder(game) {
-  const cars = [
-    { car: game.player, isPlayer: true },
-    ...game.rivals.map((car) => ({ car, isPlayer: false })),
-  ];
-  cars.sort((a, b) => {
-    const pa = a.car.finished ? 100 - (a.car.finishTime || 0) : raceProgress(a.car);
-    const pb = b.car.finished ? 100 - (b.car.finishTime || 0) : raceProgress(b.car);
-    return pb - pa;
-  });
-  return cars;
-}
-
-export function playerPosition(game) {
-  const order = raceOrder(game);
-  return order.findIndex((entry) => entry.isPlayer) + 1;
-}
-
-function drawTopBar(ctx, game) {
-  const player = game.player;
-  const speed = Math.round(playerSpeedKmh(player));
-  const position = playerPosition(game);
-  const lapShown = Math.min(player.lap + 1, TOTAL_LAPS);
-
-  ctx.save();
-  // Bar.
-  ctx.fillStyle = "rgba(12, 16, 12, 0.82)";
-  ctx.fillRect(0, 0, VIEW_WIDTH, 64);
-  ctx.fillStyle = "#ffcf3d";
-  ctx.fillRect(0, 64, VIEW_WIDTH, 3);
-
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-
-  // Lap counter.
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 26px sans-serif";
-  ctx.fillText(`LAP ${lapShown}/${TOTAL_LAPS}`, 20, 26);
-  ctx.fillStyle = "#9fb3a0";
-  ctx.font = "15px sans-serif";
-  ctx.fillText("EMBER RIDGE GP", 20, 50);
-
-  // Speed readout.
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 38px sans-serif";
-  ctx.fillText(`${speed}`, VIEW_WIDTH / 2 - 30, 32);
-  ctx.fillStyle = "#9fb3a0";
-  ctx.font = "15px sans-serif";
-  ctx.fillText("km/h", VIEW_WIDTH / 2 + 42, 34);
-
-  // Position.
-  ctx.textAlign = "right";
-  ctx.fillStyle = position === 1 ? "#ffcf3d" : "#ffffff";
-  ctx.font = "bold 30px sans-serif";
-  ctx.fillText(ordinal(position), VIEW_WIDTH - 230, 26);
-  ctx.fillStyle = "#9fb3a0";
-  ctx.font = "14px sans-serif";
-  ctx.fillText("POSITION", VIEW_WIDTH - 230, 50);
-
-  // Lap times and race clock.
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "15px sans-serif";
-  const currentLap = game.raceTime - player.lapStartTime;
-  ctx.fillText(`LAP ${formatRaceTime(currentLap)}`, 220, 24);
-  ctx.fillStyle = "#9fb3a0";
-  ctx.fillText(`BEST ${formatRaceTime(player.bestLapTime)}`, 220, 48);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(`RACE ${formatRaceTime(game.raceTime)}`, 470, 24);
-  ctx.fillStyle = player.offTrack ? "#ff8a5c" : "#9fb3a0";
-  ctx.fillText(player.offTrack ? "OFF TRACK — SLOW" : player.drifting ? "DRIFT!" : "", 470, 48);
-
-  ctx.restore();
-}
-
-function drawMinimap(ctx, game) {
-  const boxW = 210;
-  const boxH = 120;
-  const boxX = VIEW_WIDTH - boxW - 16;
-  const boxY = 80;
-  const scale = Math.min(boxW / track.worldWidth, boxH / track.worldHeight) * 0.92;
-  const offsetX = boxX + (boxW - track.worldWidth * scale) / 2;
-  const offsetY = boxY + (boxH - track.worldHeight * scale) / 2;
-
-  ctx.save();
-  ctx.fillStyle = "rgba(12, 16, 12, 0.72)";
+function panel(ctx, x, y, w, h) {
+  ctx.fillStyle = COLOURS.hudPanel;
   ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxW, boxH, 8);
+  ctx.roundRect(x, y, w, h, 10);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
+}
 
-  // The loop, shrunk.
-  ctx.beginPath();
-  for (let i = 0; i <= track.count; i++) {
-    const p = track.centre[i % track.count];
-    const x = offsetX + p[0] * scale;
-    const y = offsetY + p[1] * scale;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.strokeStyle = "#e8e4da";
-  ctx.lineWidth = 4;
-  ctx.stroke();
+function label(ctx, text, x, y, size, colour, align = 'left') {
+  ctx.fillStyle = colour || COLOURS.hudText;
+  ctx.font = `bold ${size}px system-ui, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, y);
+}
 
-  // Start line tick.
-  const start = track.centre[0];
-  ctx.fillStyle = "#ffcf3d";
+export function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return '--:--.--';
+  const m = Math.floor(seconds / 60);
+  const s = seconds - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}
+
+const POSITION_WORDS = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' };
+const POSITION_COLOURS = { 1: '#ffd94d', 2: '#dfe6ea', 3: '#e09a5a', 4: '#ffffff' };
+
+// The racing HUD: lap, position, time, speed, boost, progress bar.
+export function drawHud(ctx, state) {
+  const { lap, position, raceTime, speedKmh, boost, order, raceDistance } = state;
+
+  // Top left: LAP and POSITION.
+  panel(ctx, 16, 14, 300, 92);
+  label(ctx, `LAP ${lap}/${CONFIG.laps}`, 32, 52, 34);
+  label(ctx, POSITION_WORDS[position] || `${position}th`, 32, 92, 30, POSITION_COLOURS[position] || '#ffffff');
+  label(ctx, 'POSITION', 190, 92, 15, '#b8c4cc');
+
+  // Top centre: race time.
+  panel(ctx, W / 2 - 130, 14, 260, 56);
+  label(ctx, formatTime(raceTime), W / 2, 54, 32, COLOURS.hudText, 'center');
+
+  // Bottom right: speed, big enough to read at a glance.
+  panel(ctx, W - 250, H - 108, 234, 92);
+  label(ctx, `${speedKmh}`, W - 132, H - 42, 54, COLOURS.hudAccent, 'center');
+  label(ctx, 'km/h', W - 44, H - 42, 18, '#b8c4cc', 'center');
+
+  // Boost meter: label on its own row, fill bar beneath it.
+  panel(ctx, W - 250, H - 158, 234, 42);
+  label(ctx, 'BOOST  [SPACE]', W - 238, H - 138, 12, '#b8c4cc');
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(W - 238, H - 132, 210, 10);
+  ctx.fillStyle = boost > 25 ? COLOURS.boostFull : COLOURS.boostLow;
   ctx.beginPath();
-  ctx.arc(offsetX + start[0] * scale, offsetY + start[1] * scale, 4, 0, Math.PI * 2);
+  ctx.roundRect(W - 238, H - 132, 210 * (boost / 100), 10, 5);
   ctx.fill();
 
-  const dot = (car, color, radius) => {
-    ctx.fillStyle = color;
+  // Progress bar along the bottom: the whole race, all four cars.
+  const barX = 16;
+  const barW = W - 282;
+  const barY = H - 34;
+  panel(ctx, barX - 6, barY - 8, barW + 12, 30);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(barX, barY, barW, 6);
+  // Finish flag at the end of the bar.
+  label(ctx, '🏁', barX + barW + 2, barY + 8, 14, '#ffffff');
+  let lastLabelX = -100;
+  for (const entry of order) {
+    const frac = Math.min(1, entry.distance / raceDistance);
+    const x = barX + frac * barW;
+    ctx.fillStyle = entry.colour;
     ctx.beginPath();
-    ctx.arc(offsetX + car.x * scale, offsetY + car.y * scale, radius, 0, Math.PI * 2);
+    ctx.arc(x, barY + 3, entry.name === 'YOU' ? 8 : 6, 0, Math.PI * 2);
     ctx.fill();
-  };
-  for (const rival of game.rivals) dot(rival, rival.color, 3.5);
-  dot(game.player, "#ffcf3d", 5);
-  ctx.strokeStyle = "#141414";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(offsetX + game.player.x * scale, offsetY + game.player.y * scale, 5, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-export function drawHud(ctx, game) {
-  drawTopBar(ctx, game);
-  drawMinimap(ctx, game);
-}
-
-// Start lights: three red lamps, then green. Returns nothing; the
-// race only starts when the lamps say GO.
-export function drawStartLights(ctx, step) {
-  const lampY = 120;
-  const lampR = 26;
-  const gap = 74;
-  const startX = VIEW_WIDTH / 2 - gap;
-  ctx.save();
-  ctx.fillStyle = "rgba(12, 16, 12, 0.85)";
-  ctx.beginPath();
-  ctx.roundRect(VIEW_WIDTH / 2 - 150, lampY - 44, 300, 88, 12);
-  ctx.fill();
-  for (let i = 0; i < 3; i++) {
-    const lit = step === 3 || i < step;
-    const green = step === 3;
-    ctx.fillStyle = lit
-      ? green
-        ? "#37d67a"
-        : "#ff3b30"
-      : "#3a3a3a";
-    ctx.beginPath();
-    ctx.arc(startX + i * gap, lampY, lampR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.strokeStyle = '#111111';
     ctx.lineWidth = 2;
     ctx.stroke();
+    // Name labels, skipped when they would collide with the last one.
+    if (x - lastLabelX >= 36) {
+      label(ctx, entry.name, x, barY - 14, 11, '#ffffff', 'center');
+      lastLabelX = x;
+    }
   }
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 20px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(step === 3 ? "GO!" : "GET READY…", VIEW_WIDTH / 2, lampY + 34);
-  ctx.restore();
 }
 
-// Title screen over the grid. Returns the START button rectangle.
-export function drawTitleScreen(ctx, game) {
-  ctx.save();
-  ctx.fillStyle = "rgba(8, 12, 8, 0.55)";
-  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+// Countdown digits over the scene.
+export function drawCountdown(ctx, text, sub) {
+  ctx.fillStyle = 'rgba(12, 20, 28, 0.45)';
+  ctx.fillRect(0, 0, W, H);
+  label(ctx, text, W / 2, H / 2 + 40, 150, text === 'GO!' ? COLOURS.boostFull : COLOURS.hudAccent, 'center');
+  if (sub) label(ctx, sub, W / 2, H / 2 + 100, 26, '#ffffff', 'center');
+}
 
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#ffcf3d";
-  ctx.font = "bold 74px sans-serif";
-  ctx.fillText("EMBER RIDGE GP", VIEW_WIDTH / 2, 190);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "26px sans-serif";
-  ctx.fillText("3 laps · 4 cars · one ridge road", VIEW_WIDTH / 2, 238);
+// Title screen: name, what to do, controls, best time, start button.
+export function drawTitle(ctx, bestTime) {
+  ctx.fillStyle = 'rgba(12, 20, 28, 0.45)';
+  ctx.fillRect(0, 0, W, H);
+  panel(ctx, W / 2 - 380, 84, 760, 480);
+  label(ctx, 'DUNE RUSH RALLY', W / 2, 168, 58, COLOURS.hudAccent, 'center');
+  label(ctx, 'A 3-lap hill-climb rally across the dunes. Beat Zara, Milo and Nova', W / 2, 212, 20, '#ffffff', 'center');
+  label(ctx, 'to the finish flag — jumps included, landings not guaranteed.', W / 2, 240, 20, '#ffffff', 'center');
+  label(ctx, 'DRIVE', W / 2 - 300, 300, 18, COLOURS.hudAccent);
+  label(ctx, '↑ / →  throttle      ↓ / ←  brake & reverse      SPACE  boost', W / 2 - 300, 330, 19);
+  label(ctx, 'PAUSE', W / 2 - 300, 372, 18, COLOURS.hudAccent);
+  label(ctx, 'P  pause      R  restart      ENTER  start', W / 2 - 300, 402, 19);
+  label(ctx, 'WIN', W / 2 - 300, 444, 18, COLOURS.hudAccent);
+  label(ctx, 'Finish 3 laps first. Boost recharges — spend it on the climbs.', W / 2 - 300, 474, 19);
+  if (bestTime) label(ctx, `Best time: ${formatTime(bestTime)}`, W / 2, 512, 20, COLOURS.boostFull, 'center');
+  // Start button.
+  ctx.fillStyle = COLOURS.boostFull;
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - 110, 520, 220, 52, 12);
+  ctx.fill();
+  label(ctx, 'START RACE', W / 2, 556, 24, '#0c141c', 'center');
+  return { x: W / 2 - 110, y: 520, w: 220, h: 52 };
+}
 
-  ctx.font = "18px sans-serif";
-  ctx.fillStyle = "#d8e2d8";
-  ctx.fillText("Arrow keys / WASD to drive · brake early, drift the hairpin", VIEW_WIDTH / 2, 300);
-  ctx.fillText("R restart · P pause · M mute", VIEW_WIDTH / 2, 328);
+// Pause overlay.
+export function drawPaused(ctx) {
+  ctx.fillStyle = 'rgba(12, 20, 28, 0.55)';
+  ctx.fillRect(0, 0, W, H);
+  label(ctx, 'PAUSED', W / 2, H / 2, 64, COLOURS.hudAccent, 'center');
+  label(ctx, 'P to resume  •  R to restart', W / 2, H / 2 + 48, 22, '#ffffff', 'center');
+}
 
-  // One-line field legend, each name in its own colour.
-  const legend = [
-    ["YOU", "#ffcf3d"],
-    ["ASH", "#ff5a4e"],
-    ["IVY", "#4ecbff"],
-    ["MOSS", "#7ee081"],
-  ];
-  ctx.font = "bold 18px sans-serif";
-  const pieces = legend.map(([name]) => `${name}  `);
-  const totalWidth = pieces.reduce((sum, piece) => sum + ctx.measureText(piece).width, 0);
-  let cursorX = VIEW_WIDTH / 2 - totalWidth / 2;
-  for (let i = 0; i < legend.length; i++) {
-    ctx.fillStyle = legend[i][1];
-    ctx.textAlign = "left";
-    ctx.fillText(pieces[i], cursorX, 372);
-    cursorX += ctx.measureText(pieces[i]).width;
+// Results: finishing place, total time, best lap, restart button.
+export function drawResults(ctx, result) {
+  ctx.fillStyle = 'rgba(12, 20, 28, 0.55)';
+  ctx.fillRect(0, 0, W, H);
+  panel(ctx, W / 2 - 360, 130, 720, 420);
+  const placeText = result.position === 1 ? 'YOU WIN THE RALLY!' : `YOU FINISHED ${POSITION_WORDS[result.position] || result.position + 'th'}`;
+  label(ctx, placeText, W / 2, 212, 44, result.position === 1 ? COLOURS.hudAccent : '#ffffff', 'center');
+  label(ctx, `Total time   ${formatTime(result.totalTime)}`, W / 2, 292, 28, '#ffffff', 'center');
+  label(ctx, `Best lap   ${formatTime(result.bestLap)}`, W / 2, 336, 28, '#ffffff', 'center');
+  label(ctx, `Top speed   ${result.topSpeed} km/h`, W / 2, 380, 28, '#ffffff', 'center');
+  if (result.position === 1) {
+    label(ctx, 'New best time!', W / 2, 424, 22, COLOURS.boostFull, 'center');
+  } else {
+    label(ctx, 'Nova is already celebrating. Run it back.', W / 2, 424, 22, '#b8c4cc', 'center');
   }
-
-  const button = {
-    x: VIEW_WIDTH / 2 - 130,
-    y: 510,
-    width: 260,
-    height: 62,
-  };
-  ctx.fillStyle = "#ffcf3d";
+  ctx.fillStyle = COLOURS.boostFull;
   ctx.beginPath();
-  ctx.roundRect(button.x, button.y, button.width, button.height, 10);
+  ctx.roundRect(W / 2 - 110, 470, 220, 52, 12);
   ctx.fill();
-  ctx.fillStyle = "#141414";
-  ctx.font = "bold 26px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("START RACE", VIEW_WIDTH / 2, button.y + button.height / 2 + 1);
-  ctx.restore();
-  return button;
-}
-
-export function drawPauseScreen(ctx) {
-  ctx.save();
-  ctx.fillStyle = "rgba(8, 12, 8, 0.6)";
-  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 54px sans-serif";
-  ctx.fillText("PAUSED", VIEW_WIDTH / 2, VIEW_HEIGHT / 2 - 10);
-  ctx.font = "20px sans-serif";
-  ctx.fillStyle = "#d8e2d8";
-  ctx.fillText("Press P to resume · R to restart", VIEW_WIDTH / 2, VIEW_HEIGHT / 2 + 34);
-  ctx.restore();
-}
-
-// Results table after the flag. Returns the RACE AGAIN button.
-export function drawResultsScreen(ctx, game) {
-  const order = raceOrder(game);
-  ctx.save();
-  ctx.fillStyle = "rgba(8, 12, 8, 0.78)";
-  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const playerEntry = order.find((e) => e.isPlayer);
-  const playerPlace = order.indexOf(playerEntry) + 1;
-  ctx.fillStyle = playerPlace === 1 ? "#ffcf3d" : "#ffffff";
-  ctx.font = "bold 56px sans-serif";
-  ctx.fillText(
-    playerPlace === 1 ? "YOU WIN THE RIDGE!" : `FINISHED ${ordinal(playerPlace).toUpperCase()}`,
-    VIEW_WIDTH / 2,
-    130,
-  );
-  ctx.fillStyle = "#d8e2d8";
-  ctx.font = "22px sans-serif";
-  ctx.fillText(
-    `Total ${formatRaceTime(game.player.finishTime)} · Best lap ${formatRaceTime(game.player.bestLapTime)}`,
-    VIEW_WIDTH / 2,
-    172,
-  );
-
-  // Table.
-  const tableX = VIEW_WIDTH / 2 - 330;
-  const tableY = 220;
-  const rowH = 52;
-  ctx.textAlign = "left";
-  order.forEach((entry, i) => {
-    const y = tableY + i * rowH;
-    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.02)";
-    ctx.fillRect(tableX, y, 660, rowH - 6);
-    ctx.fillStyle = entry.car.color;
-    ctx.beginPath();
-    ctx.arc(tableX + 30, y + 23, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText(`${i + 1}. ${entry.car.name}`, tableX + 54, y + 23);
-    ctx.textAlign = "right";
-    ctx.font = "20px sans-serif";
-    ctx.fillText(
-      entry.car.finished ? formatRaceTime(entry.car.finishTime) : "DNF",
-      tableX + 640,
-      y + 23,
-    );
-    ctx.textAlign = "left";
-  });
-
-  const button = {
-    x: VIEW_WIDTH / 2 - 130,
-    y: tableY + order.length * rowH + 30,
-    width: 260,
-    height: 58,
-  };
-  ctx.fillStyle = "#ffcf3d";
-  ctx.beginPath();
-  ctx.roundRect(button.x, button.y, button.width, button.height, 10);
-  ctx.fill();
-  ctx.fillStyle = "#141414";
-  ctx.font = "bold 24px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("RACE AGAIN", VIEW_WIDTH / 2, button.y + button.height / 2 + 1);
-  ctx.restore();
-  return button;
-}
-
-// Small toast line near the bottom of the screen.
-export function drawToast(ctx, message) {
-  if (!message) return;
-  ctx.save();
-  ctx.font = "bold 22px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const width = ctx.measureText(message).width + 36;
-  ctx.fillStyle = "rgba(12, 16, 12, 0.85)";
-  ctx.beginPath();
-  ctx.roundRect(VIEW_WIDTH / 2 - width / 2, VIEW_HEIGHT - 64, width, 40, 8);
-  ctx.fill();
-  ctx.fillStyle = "#ffcf3d";
-  ctx.fillText(message, VIEW_WIDTH / 2, VIEW_HEIGHT - 43);
-  ctx.restore();
+  label(ctx, 'RACE AGAIN', W / 2, 506, 24, '#0c141c', 'center');
+  return { x: W / 2 - 110, y: 470, w: 220, h: 52 };
 }

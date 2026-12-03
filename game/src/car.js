@@ -1,217 +1,99 @@
-// Ember Ridge GP — the player's car: arcade physics, drift and scrapes.
-// One job: turn throttle / brake / steering input into motion on the road.
+// Dune Rush Rally — car physics.
+// One step function drives every car: the player with keyboard input, the
+// rivals with a target speed. A car hugs the dunes, launches off a crest
+// when the ground falls away beneath it, flies under gravity, and lands
+// with a suspension squash.
 
-import { CAR, clamp, wrapAngle } from "./config.js";
-import {
-  track,
-  nearestSample,
-  isOffTrack,
-  clampToRoad,
-  updateLap,
-} from "./track.js";
+import { CONFIG } from './config.js';
+import { heightAt, slopeAt } from './terrain.js';
 
-export function createPlayerCar(startX, startY, startHeading) {
+export function makeCar(x) {
   return {
-    name: "YOU",
-    color: "#ffcf3d",
-    dark: "#c79a12",
-    x: startX,
-    y: startY,
-    heading: startHeading,
-    speed: 0,
-    // Sideways slide speed: what makes a drift feel like a drift.
-    slide: 0,
-    sampleIndex: 0,
-    centreDistance: 0,
-    offTrack: false,
-    drifting: false,
-    scraping: false,
-    lap: 0,
-    roadTravelled: 0,
-    lapStartTime: 0,
-    lastLapTime: null,
-    bestLapTime: null,
-    finished: false,
-    finishTime: null,
-    // Sparks and dust the renderer draws.
-    sparks: [],
-    dust: [],
+    x, // metres along the lap
+    speed: 0, // metres per second along the ground
+    y: 0, // height above the dune surface while airborne
+    vy: 0, // vertical speed while airborne
+    airborne: false,
+    squash: 0, // suspension squash after a landing, 0..1
+    wheelSpin: 0, // wheel rotation angle, for drawing
+    dust: 0, // dust timer, for drawing
+    distance: x, // total race distance covered (laps included)
   };
 }
 
-function pushSpark(car, x, y, heading) {
-  car.sparks.push({
-    x,
-    y,
-    vx: Math.cos(heading + Math.PI) * 140 + (Math.random() - 0.5) * 160,
-    vy: Math.sin(heading + Math.PI) * 140 + (Math.random() - 0.5) * 160,
-    life: 0.35,
-    maxLife: 0.35,
-  });
-  if (car.sparks.length > 40) car.sparks.shift();
-}
+// Advance one car by dt seconds.
+// drive: { throttle: 0..1, brake: 0..1, boost: boolean }
+// topSpeed: the car's current speed cap (rivals vary it by profile).
+export function stepCar(car, dt, drive, topSpeed) {
+  const cfg = CONFIG;
+  const slope = slopeAt(car.x);
 
-function pushDust(car, x, y) {
-  car.dust.push({
-    x: x + (Math.random() - 0.5) * 14,
-    y: y + (Math.random() - 0.5) * 14,
-    life: 0.7,
-    maxLife: 0.7,
-    size: 5 + Math.random() * 8,
-  });
-  if (car.dust.length > 60) car.dust.shift();
-}
-
-// Step the player car one frame. `drive` is { throttle, brake, steer }
-// with steer in [-1, 1]. Returns how many laps were completed.
-export function stepPlayerCar(car, drive, dt, raceTime) {
-  const prevX = car.x;
-  const prevY = car.y;
-
-  // --- longitudinal: throttle, brake, drag -------------------------
-  if (drive.throttle > 0) {
-    car.speed += CAR.accel * drive.throttle * dt;
-  }
-  if (drive.brake > 0) {
-    if (car.speed > 12) {
-      car.speed -= CAR.brake * drive.brake * dt;
-    } else {
-      car.speed -= CAR.reverseAccel * drive.brake * dt;
+  if (car.airborne) {
+    // Flying: gravity pulls down, throttle barely helps, drag bites.
+    car.vy -= cfg.gravity * dt;
+    car.y += car.vy * dt;
+    car.speed -= car.speed * cfg.airDrag * dt;
+    car.x += car.speed * dt;
+    car.distance += car.speed * dt;
+    const ground = heightAt(car.x);
+    if (car.y <= 0 && car.vy <= 0) {
+      // Touchdown.
+      car.y = 0;
+      car.vy = 0;
+      car.airborne = false;
+      car.squash = 1;
+      car.dust = 0.5;
+      car.speed *= 1 - cfg.landingLoss;
     }
-  }
-  const drag = car.offTrack ? CAR.grassDrag : CAR.drag;
-  // Drag grows with speed so the car settles at a top speed.
-  car.speed -= car.speed * drag * dt * (0.4 + Math.abs(car.speed) / CAR.maxSpeed);
-  car.speed = clamp(car.speed, -CAR.maxReverse, CAR.maxSpeed);
-
-  // --- steering ----------------------------------------------------
-  const speedFactor = clamp(Math.abs(car.speed) / 260, 0, 1);
-  const steerAuthority = speedFactor * (car.speed < 0 ? -1 : 1);
-  const turnRate = CAR.steerRate * drive.steer * steerAuthority;
-  car.heading = wrapAngle(car.heading + turnRate * dt);
-  // Tire scrub: turning hard at speed costs pace, so a corner taken
-  // flat out is slower than one braked for and taken cleanly.
-  car.speed -= Math.abs(turnRate) * Math.abs(car.speed) * 0.16 * dt;
-
-  // --- drift: hard steering at speed breaks the rear loose --------
-  const wantDrift =
-    Math.abs(drive.steer) > 0.72 && Math.abs(car.speed) > 330;
-  car.drifting = wantDrift;
-  const grip = wantDrift ? CAR.driftGrip : CAR.grip;
-  // Slide builds when the car turns faster than its grip allows.
-  const targetSlide = wantDrift
-    ? drive.steer * Math.abs(car.speed) * 0.42
-    : 0;
-  car.slide += (targetSlide - car.slide) * Math.min(1, grip * dt * 0.6);
-  if (wantDrift) {
-    car.speed -= CAR.driftSpeedLoss * Math.abs(car.slide) * dt;
-  }
-
-  // --- integrate ---------------------------------------------------
-  const forwardX = Math.cos(car.heading);
-  const forwardY = Math.sin(car.heading);
-  const sideX = -forwardY;
-  const sideY = forwardX;
-  car.x += (forwardX * car.speed + sideX * car.slide) * dt;
-  car.y += (forwardY * car.speed + sideY * car.slide) * dt;
-
-  // --- road contact ------------------------------------------------
-  const near = nearestSample(car.x, car.y, car.sampleIndex);
-  car.sampleIndex = near.index;
-  car.centreDistance = near.distance;
-  car.offTrack = isOffTrack(near.distance);
-
-  // Wall scrape: the road edge is a hard wall. It costs speed and
-  // throws sparks, which is how the scrape reads without sound.
-  car.scraping = false;
-  const clamped = clampToRoad(car.x, car.y, car.sampleIndex);
-  if (clamped.hit) {
-    car.x = clamped.x;
-    car.y = clamped.y;
-    car.sampleIndex = clamped.index;
-    if (Math.abs(car.speed) > 120) {
-      car.speed *= 0.94;
-      car.scraping = true;
-      pushSpark(car, car.x, car.y, car.heading);
-      pushSpark(car, car.x, car.y, car.heading);
-    } else {
-      car.speed *= 0.97;
+    void ground;
+  } else {
+    // On the ground: engine, brakes, drag, and the hill itself.
+    let accel = 0;
+    if (drive.throttle > 0) accel += cfg.engineAccel * drive.throttle;
+    if (drive.brake > 0) {
+      if (car.speed > 0.5) accel -= cfg.brakeDecel * drive.brake;
+      else accel -= cfg.reverseAccel * drive.brake; // rolling back
     }
-  }
+    if (drive.boost) accel += cfg.boostAccel;
+    // Hills pull the car: downhill speeds it up, uphill slows it down.
+    accel -= cfg.slopePull * slope;
+    // Drag grows with speed; a little rolling resistance always.
+    accel -= cfg.drag * car.speed * Math.abs(car.speed) + cfg.rollingDrag * Math.sign(car.speed);
 
-  // Dust when sliding on grass or drifting.
-  if ((car.offTrack && Math.abs(car.speed) > 90) || car.drifting) {
-    pushDust(car, car.x - forwardX * 14, car.y - forwardY * 14);
-  }
+    car.speed += accel * dt;
+    const cap = drive.boost ? cfg.boostTopSpeed : topSpeed;
+    if (car.speed > cap) car.speed = cap;
+    if (car.speed < -cfg.maxReverse) car.speed = -cfg.maxReverse;
+    if (Math.abs(car.speed) < 0.05 && drive.throttle === 0 && drive.brake === 0) car.speed = 0;
 
-  // Fade effect particles.
-  for (const s of car.sparks) {
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.life -= dt;
-  }
-  car.sparks = car.sparks.filter((s) => s.life > 0);
-  for (const d of car.dust) d.life -= dt;
-  car.dust = car.dust.filter((d) => d.life > 0);
+    car.x += car.speed * dt;
+    car.distance += car.speed * dt;
 
-  // --- lap bookkeeping --------------------------------------------
-  // Road distance covered this frame, signed by direction of travel.
-  const movedX = car.x - prevX;
-  const movedY = car.y - prevY;
-  const along =
-    movedX * Math.cos(track.heading[car.sampleIndex]) +
-    movedY * Math.sin(track.heading[car.sampleIndex]);
-  const lapsDone = updateLap(car, along);
-
-  // Lap timing: the first crossing starts lap 1's clock.
-  if (lapsDone > 0 && !car.finished) {
-    const lapTime = raceTime - car.lapStartTime;
-    car.lastLapTime = lapTime;
-    if (car.bestLapTime === null || lapTime < car.bestLapTime) {
-      car.bestLapTime = lapTime;
+    // Launch check: the ground is rising under the car and falling away
+    // ahead, so the car leaves the crest airborne.
+    const upSpeed = car.speed * slope;
+    const slopeAhead = slopeAt(car.x + 6);
+    if (upSpeed > cfg.launchSpeed && slopeAhead < slope - 0.06) {
+      car.airborne = true;
+      car.vy = upSpeed * 0.85;
+      car.y = 0.05;
     }
-    car.lapStartTime = raceTime;
-    if (car.lap >= 3) {
-      car.finished = true;
-      car.finishTime = raceTime;
-    }
+
+    // Dust kicks up while the wheels work hard on the sand.
+    if (drive.throttle > 0.4 && car.speed > 4) car.dust = Math.max(car.dust, 0.12);
   }
-  return lapsDone;
+
+  // Suspension and wheels settle back over time.
+  car.squash = Math.max(0, car.squash - dt * 3.2);
+  car.dust = Math.max(0, car.dust - dt);
+  car.wheelSpin += (car.speed * dt) / 0.34;
+
+  // x is left unwrapped on purpose: the terrain functions are periodic, so
+  // x and distance stay equal and the car always renders where it drives.
+  // (Wrapping x here once teleported grid cars to the far end of the lap.)
 }
 
-// Place the car on the grid, just behind the start line.
-export function placeOnGrid(car, slot) {
-  // Grid slots: two columns, staggered rows behind the line.
-  const row = Math.floor(slot / 2);
-  const column = slot % 2;
-  const back = 46 + row * 52;
-  const index = (track.count - Math.round(back / (track.length / track.count))) % track.count;
-  const lateral = column === 0 ? -26 : 26;
-  const spot = pointAtIndex(index, lateral);
-  car.x = spot.x;
-  car.y = spot.y;
-  car.heading = spot.heading;
-  car.sampleIndex = index;
-  car.speed = 0;
-  car.slide = 0;
-  car.lap = 0;
-  car.roadTravelled = 0;
-  car.finished = false;
-  car.finishTime = null;
-  car.lastLapTime = null;
-  car.bestLapTime = null;
-}
-
-function pointAtIndex(index, offset) {
-  const p = track.centre[((index % track.count) + track.count) % track.count];
-  const h = track.heading[((index % track.count) + track.count) % track.count];
-  return {
-    x: p[0] + -Math.sin(h) * offset,
-    y: p[1] + Math.cos(h) * offset,
-    heading: h,
-  };
-}
-
-export function playerSpeedKmh(car) {
-  return Math.abs(car.speed) * 0.36;
+// How fast the car looks on the speedometer.
+export function speedKmh(car) {
+  return Math.max(0, Math.round(car.speed * 3.6));
 }
