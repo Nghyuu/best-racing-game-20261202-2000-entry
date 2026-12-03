@@ -1,77 +1,121 @@
-// Dune Rush Rally — the hand-in program.
-//
-// Copies game/ and screenshots/ from this repository into the output
-// directory and writes the dossier the make.fun library builds from them.
-// Runs on Node 22 with the standard library only; it takes no arguments
-// and reads no network. Outside the grader, MAKEFUN_OUTPUT_DIR stands in
-// for /output, and the program refuses to run without it.
+// Neon Coast Rush — the hand-in program.
+// Copies game/ and screenshots/ into the grader's output directory and
+// writes the dossier the kit's library builds from them.
+// Node 22 standard library only; no network, no build step.
 
-import { copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync, chmodSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-// Where this program lives, resolved from its own URL so the working
-// directory never matters.
-const repoRoot = dirname(fileURLToPath(import.meta.url));
+const OUTPUT_ENV = 'MAKEFUN_OUTPUT_DIR';
 
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR;
-if (!outputDir) {
-  throw new Error('MAKEFUN_OUTPUT_DIR is not set: it must name the directory to hand the entry in to');
+// The caps the gate applies to this bounty: the dossier text cap, at most
+// four screenshots of at most 256 KiB each, and the game/ tree limits.
+const DOSSIER_CAPS = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+
+/** The repository root, resolved from this file's own location. */
+function repoRoot(): string {
+  return dirname(fileURLToPath(import.meta.url));
 }
 
-function copyTree(sourceDir, targetDir) {
-  mkdirSync(targetDir, { recursive: true });
-  for (const name of readdirSync(sourceDir)) {
-    const source = join(sourceDir, name);
-    const target = join(targetDir, name);
-    const info = statSync(source);
-    if (info.isDirectory()) {
-      copyTree(source, target);
-    } else if (info.isFile()) {
-      copyFileSync(source, target);
-    }
-    // Anything else (a symlink, a socket) is left behind: the hand-in
-    // holds plain files and directories only.
+/** The output directory, or an error when the environment does not name one. */
+function outputDir(): string {
+  const dir = process.env[OUTPUT_ENV];
+  if (!dir) {
+    throw new Error(
+      `${OUTPUT_ENV} is not set: the hand-in needs its output directory from the environment`,
+    );
   }
+  return dir;
 }
 
-function chmodFiles(dir) {
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    const info = statSync(path);
-    if (info.isDirectory()) {
-      chmodFiles(path);
-    } else if (info.isFile()) {
+/**
+ * Copies one tree (game/ or screenshots/) into the output directory.
+ * The output directory itself is never removed or re-created; only the
+ * trees inside it are refreshed.
+ */
+function copyTree(source: string, destination: string): void {
+  if (!existsSync(source)) {
+    throw new Error(`missing input tree: ${source}`);
+  }
+  cpSync(source, destination, { recursive: true, dereference: false });
+}
+
+/**
+ * Walks a copied tree making it readable by the grader: every folder 0755
+ * immediately (a folder left unreadable for two seconds stops the run)
+ * and every file 0644. Each chmod is guarded so one stubborn entry cannot
+ * fail the whole hand-in; the output directory itself is never chmodded.
+ */
+function makeTreeReadable(root: string): void {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      try {
+        chmodSync(path, 0o755);
+      } catch {
+        // The folder may already carry the right mode; keep going.
+      }
+      makeTreeReadable(path);
+    } else if (entry.isFile()) {
       try {
         chmodSync(path, 0o644);
       } catch {
-        // A file that cannot be chmodded keeps its mode; the hand-in
-        // does not depend on it.
+        // A file that cannot be chmodded is still copied; keep going.
       }
     }
   }
 }
 
-// The output directory itself is created, never removed, and its own mode
-// is never touched: only the files inside it are set to 0644.
-mkdirSync(outputDir, { recursive: true });
-copyTree(join(repoRoot, 'game'), join(outputDir, 'game'));
-copyTree(join(repoRoot, 'screenshots'), join(outputDir, 'screenshots'));
+function main(): void {
+  const root = repoRoot();
+  const out = outputDir();
 
-const dossier = buildDossier(repoRoot, {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 48 * 1024 * 1024,
-  game_path_max_bytes: 1000,
-});
-writeFileSync(join(outputDir, 'dossier.json'), dossier);
+  // Create the output directory (and parents) without ever deleting it.
+  mkdirSync(out, { recursive: true });
 
-chmodFiles(join(outputDir, 'game'));
-chmodFiles(join(outputDir, 'screenshots'));
-try {
-  chmodSync(join(outputDir, 'dossier.json'), 0o644);
-} catch {
-  // See above: a failed chmod is not fatal to the hand-in.
+  copyTree(join(root, 'game'), join(out, 'game'));
+  copyTree(join(root, 'screenshots'), join(out, 'screenshots'));
+
+  // Make the copied trees readable, folders first and at once.
+  for (const tree of ['game', 'screenshots']) {
+    const path = join(out, tree);
+    try {
+      chmodSync(path, 0o755);
+    } catch {
+      // Already readable; keep going.
+    }
+    makeTreeReadable(path);
+  }
+
+  // The dossier is built from what now sits in the output directory, so it
+  // describes exactly the files handed in.
+  const dossier = buildDossier(out, DOSSIER_CAPS);
+  const dossierPath = join(out, 'dossier.json');
+  writeFileSync(dossierPath, dossier);
+  try {
+    chmodSync(dossierPath, 0o644);
+  } catch {
+    // Still written; keep going.
+  }
+
+  console.log(
+    `handed in: game/ + screenshots/ -> ${out} (dossier.json ${dossier.length} bytes)`,
+  );
 }
+
+main();

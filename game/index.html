@@ -3,34 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dune Rush Rally</title>
-<style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: #1a120b;
-    height: 100%;
-    overflow: hidden;
-  }
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  #game {
-    width: min(100vw, 177.78vh);
-    height: min(100vh, 56.25vw);
-    display: block;
-    background: #7ec8f2;
-  }
-  #test-result {
-    display: none;
-  }
-</style>
+<title>Neon Coast Rush — a sunset coastal racer</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="game" width="1280" height="720"></canvas>
-<div id="test-result"></div>
+<main class="stage">
+  <canvas id="game" width="960" height="540" aria-label="Neon Coast Rush racing game"></canvas>
+  <p class="hint">Arrow keys or WASD to drive · Space for boost · Enter to start · M to mute</p>
+</main>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

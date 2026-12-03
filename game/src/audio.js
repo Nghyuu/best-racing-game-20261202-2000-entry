@@ -1,93 +1,89 @@
-// Dune Rush Rally — synthesised sound.
-// No audio files: a WebAudio oscillator hums like an engine, its pitch
-// following the car's speed, with a thud on landing and a short jingle
-// when the race ends. The context is created on the first key or click,
-// since browsers block sound before the player interacts.
+// Neon Coast Rush — engine hum and race sounds, all synthesised with WebAudio.
+// No audio files: every sound is an oscillator shaped in code.
 
-export function makeAudio() {
-  let ctx = null;
-  let engineOsc = null;
-  let engineGain = null;
-  let engineFilter = null;
-  let enabled = true;
+export class SoundEngine {
+  constructor() {
+    this.context = null;
+    this.engineOsc = null;
+    this.engineGain = null;
+    this.boostGain = null;
+    this.muted = false;
+  }
 
-  function ensure() {
-    if (ctx || !enabled) return;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC();
-      engineOsc = ctx.createOscillator();
-      engineOsc.type = 'sawtooth';
-      engineOsc.frequency.value = 55;
-      engineFilter = ctx.createBiquadFilter();
-      engineFilter.type = 'lowpass';
-      engineFilter.frequency.value = 420;
-      engineGain = ctx.createGain();
-      engineGain.gain.value = 0;
-      engineOsc.connect(engineFilter);
-      engineFilter.connect(engineGain);
-      engineGain.connect(ctx.destination);
-      engineOsc.start();
-    } catch (err) {
-      enabled = false;
+  /** Creates the audio graph on the first user gesture (browsers demand one). */
+  ensure() {
+    if (this.context) {
+      if (this.context.state === 'suspended') void this.context.resume();
+      return;
+    }
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    this.context = new AudioContext();
+
+    // A low sawtooth hum whose pitch follows the speed, plus a soft sub tone.
+    this.engineOsc = this.context.createOscillator();
+    this.engineOsc.type = 'sawtooth';
+    this.engineOsc.frequency.value = 55;
+    const lowpass = this.context.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 480;
+    this.engineGain = this.context.createGain();
+    this.engineGain.gain.value = 0;
+    this.engineOsc.connect(lowpass);
+    lowpass.connect(this.engineGain);
+    this.engineGain.connect(this.context.destination);
+    this.engineOsc.start();
+
+    // A rising airy tone layered on top while boosting.
+    const boostOsc = this.context.createOscillator();
+    boostOsc.type = 'sine';
+    boostOsc.frequency.value = 880;
+    this.boostGain = this.context.createGain();
+    this.boostGain.gain.value = 0;
+    boostOsc.connect(this.boostGain);
+    this.boostGain.connect(this.context.destination);
+    boostOsc.start();
+  }
+
+  /** Called every frame: pitch and loudness follow speed, boost adds its tone. */
+  update(speedFraction, boosting) {
+    if (!this.context || !this.engineOsc || !this.engineGain) return;
+    const target = this.muted ? 0 : 0.02 + speedFraction * 0.075;
+    this.engineOsc.frequency.setTargetAtTime(52 + speedFraction * 150, this.context.currentTime, 0.08);
+    this.engineGain.gain.setTargetAtTime(target, this.context.currentTime, 0.1);
+    if (this.boostGain) {
+      this.boostGain.gain.setTargetAtTime(boosting && !this.muted ? 0.05 : 0, this.context.currentTime, 0.08);
     }
   }
 
-  function unlock() {
-    ensure();
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+  /** A short countdown beep; the GO beep is higher and longer. */
+  beep(go) {
+    if (!this.context || this.muted) return;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'square';
+    osc.frequency.value = go ? 880 : 440;
+    gain.gain.setValueAtTime(0.12, this.context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.context.currentTime + (go ? 0.5 : 0.22));
+    osc.connect(gain);
+    gain.connect(this.context.destination);
+    osc.start();
+    osc.stop(this.context.currentTime + (go ? 0.5 : 0.22));
   }
-  window.addEventListener('keydown', unlock);
-  window.addEventListener('pointerdown', unlock);
 
-  return {
-    // Call every frame while racing: pitch and volume follow the car.
-    engine(speedKmh, throttle, boosting, racing) {
-      if (!ctx || !engineGain) return;
-      const now = ctx.currentTime;
-      const target = racing ? 0.045 + throttle * 0.05 + (boosting ? 0.03 : 0) : 0;
-      engineGain.gain.setTargetAtTime(target, now, 0.08);
-      const freq = 52 + speedKmh * 1.15 + (boosting ? 40 : 0);
-      engineOsc.frequency.setTargetAtTime(freq, now, 0.06);
-      engineFilter.frequency.setTargetAtTime(380 + speedKmh * 6, now, 0.1);
-    },
-    // A short low thud when the car lands from a jump.
-    thud(hard) {
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(hard ? 110 : 80, now);
-      osc.frequency.exponentialRampToValueAtTime(38, now + 0.14);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(hard ? 0.22 : 0.12, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.18);
-    },
-    // A bright little jingle when the race finishes.
-    jingle() {
-      if (!ctx) return;
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((freq, i) => {
-        const t = ctx.currentTime + i * 0.13;
-        const osc = ctx.createOscillator();
-        osc.type = 'triangle';
-        osc.frequency.value = freq;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.55);
-      });
-    },
-    silence() {
-      if (ctx && engineGain) engineGain.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    },
-  };
+  /** A dull thud when the car clips traffic. */
+  thud() {
+    if (!this.context || this.muted) return;
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, this.context.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(45, this.context.currentTime + 0.18);
+    gain.gain.setValueAtTime(0.22, this.context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.context.currentTime + 0.2);
+    osc.connect(gain);
+    gain.connect(this.context.destination);
+    osc.start();
+    osc.stop(this.context.currentTime + 0.2);
+  }
 }

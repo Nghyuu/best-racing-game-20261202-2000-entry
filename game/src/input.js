@@ -1,94 +1,71 @@
-// Dune Rush Rally — keyboard, mouse and URL modes.
-// Arrow keys / WASD drive, Space boosts, P pauses, R restarts, Enter
-// starts. The title and results screens also have clickable buttons, so
-// the game plays with the mouse alone. URL queries switch on the
-// deterministic screenshot presets (?shot=...) and the scripted playtest
-// (?autotest=1); neither changes normal play.
+// Neon Coast Rush — keyboard input.
+// Tracks which keys are held and turns them into steering, pedals and boost.
 
-const GAME_KEYS = [
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space',
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyP', 'KeyR', 'Enter',
-];
-
-export function makeInput() {
-  const keys = new Set();
-  const pressed = new Set(); // keys hit since the last frame was read
-
-  function onKeyDown(e) {
-    if (GAME_KEYS.includes(e.code)) e.preventDefault();
-    if (!e.repeat) pressed.add(e.code);
-    keys.add(e.code);
+export class Input {
+  constructor() {
+    this.left = false;
+    this.right = false;
+    this.up = false;
+    this.down = false;
+    this.boost = false;
+    this.pressedEnter = false;
+    this.pressedMute = false;
+    this._onKeyDown = (event) => this._handle(event, true);
+    this._onKeyUp = (event) => this._handle(event, false);
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
   }
-  function onKeyUp(e) {
-    keys.delete(e.code);
-  }
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
 
-  return {
-    // Held down right now?
-    down(code) {
-      return keys.has(code);
-    },
-    // Hit since the last call to consumePresses()?
-    consumePresses() {
-      const out = new Set(pressed);
-      pressed.clear();
-      return out;
-    },
-    // Driving state for this frame.
-    drive() {
-      const throttle = this.down('ArrowUp') || this.down('ArrowRight') || this.down('KeyW') || this.down('KeyD') ? 1 : 0;
-      const brake = this.down('ArrowDown') || this.down('ArrowLeft') || this.down('KeyS') || this.down('KeyA') ? 1 : 0;
-      const boost = this.down('Space');
-      return { throttle, brake, boost };
-    },
-    // For the scripted playtest: pretend keys are held.
-    press(code) {
-      keys.add(code);
-      pressed.add(code);
-    },
-    release(code) {
-      keys.delete(code);
-    },
-  };
-}
-
-// Clickable rectangles drawn on the canvas (start / restart buttons).
-export function makeButtons() {
-  const buttons = [];
-  function onClick(e) {
-    const rect = e.target.getBoundingClientRect();
-    const scaleX = e.target.width / rect.width;
-    const scaleY = e.target.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-    for (const b of buttons) {
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-        b.onClick();
+  _handle(event, down) {
+    switch (event.code) {
+      case 'ArrowLeft':
+      case 'KeyA':
+        this.left = down;
+        break;
+      case 'ArrowRight':
+      case 'KeyD':
+        this.right = down;
+        break;
+      case 'ArrowUp':
+      case 'KeyW':
+        this.up = down;
+        break;
+      case 'ArrowDown':
+      case 'KeyS':
+        this.down = down;
+        break;
+      case 'Space':
+        this.boost = down;
+        break;
+      case 'Enter':
+        if (down) this.pressedEnter = true;
+        break;
+      case 'KeyM':
+        if (down) this.pressedMute = true;
+        break;
+      default:
         return;
-      }
     }
+    // Keep the page from scrolling while the player drives.
+    event.preventDefault();
   }
-  return {
-    register(list) {
-      buttons.length = 0;
-      buttons.push(...list);
-      return buttons;
-    },
-    attach(canvas) {
-      canvas.addEventListener('click', onClick);
-    },
-  };
-}
 
-// Read the page's URL query once: ?shot=start|cover|race|jump|finish,
-// ?autotest=1, ?seed=1. Screenshot mode never changes normal play.
-export function readUrlModes() {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    shot: params.get('shot') || null,
-    autotest: params.get('autotest') === '1',
-    seed: Number.parseInt(params.get('seed') || '', 10) || null,
-  };
+  /** -1 for full left, +1 for full right, 0 when neither or both are held. */
+  steerDirection() {
+    return (this.right ? 1 : 0) - (this.left ? 1 : 0);
+  }
+
+  /** Consumes the Enter press so one tap starts exactly one thing. */
+  takeEnter() {
+    const was = this.pressedEnter;
+    this.pressedEnter = false;
+    return was;
+  }
+
+  /** Consumes the M press so one tap toggles mute exactly once. */
+  takeMute() {
+    const was = this.pressedMute;
+    this.pressedMute = false;
+    return was;
+  }
 }

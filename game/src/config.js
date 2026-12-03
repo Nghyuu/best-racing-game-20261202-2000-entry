@@ -1,95 +1,62 @@
-// Dune Rush Rally — shared tuning and race setup.
-// One place for every number the rest of the game agrees on, so a tweak
-// here retunes the whole rally without hunting through the other files.
+// Neon Coast Rush — shared tuning constants.
+// One place for every number that shapes how the race feels.
 
-export const CONFIG = {
-  // Race shape: three laps of a 1,200 metre dune course.
-  trackLength: 1200,
-  laps: 3,
-  // Deterministic course seed: the same dunes every run, every machine.
-  seed: 20261203,
+export const CANVAS_WIDTH = 960;
+export const CANVAS_HEIGHT = 540;
 
-  // Player physics, in metres and seconds.
-  gravity: 26,
-  engineAccel: 7.5,
-  brakeDecel: 13,
-  reverseAccel: 5,
-  drag: 0.006,
-  rollingDrag: 0.35,
-  maxSpeed: 38, // ~137 km/h
-  maxReverse: 9,
-  boostAccel: 9,
-  boostTopSpeed: 47, // ~169 km/h
-  boostDrain: 34, // meter points per second while boosting
-  boostRecharge: 13, // meter points per second while not boosting
-  slopePull: 5.2, // how much a hill slows or speeds the car
-  launchSpeed: 5.5, // upward ground-speed needed to leave a crest airborne
-  airDrag: 0.35, // speed lost per second while flying
-  landingLoss: 0.12, // fraction of speed lost on a hard landing
+// The road is built from short slices; each slice is this long in world units.
+export const SEGMENT_LENGTH = 200;
+export const ROAD_HALF_WIDTH = 2200;
+export const RUMBLE_LENGTH = 3;
+export const DRAW_DISTANCE = 220;
 
-  // Camera and view.
-  pixelsPerMetre: 7,
-  groundScreenY: 560, // screen y of terrain height 0
-  playerScreenX: 330, // where the player car sits on screen
+// How many slices the whole coastal loop holds, and how many laps a race runs.
+export const SEGMENTS_PER_LAP = 420;
+export const TOTAL_LAPS = 3;
+
+// Speeds are in world units per second; the HUD converts to km/h.
+export const TOP_SPEED = SEGMENT_LENGTH * 62;
+export const OFFROAD_TOP_SPEED = SEGMENT_LENGTH * 26;
+export const ACCELERATION = TOP_SPEED / 4.5;
+export const BRAKING = -TOP_SPEED * 0.9;
+export const NATURAL_DECEL = -TOP_SPEED / 6;
+export const OFFROAD_DECEL = -TOP_SPEED / 1.6;
+export const CENTRIFUGAL = 0.24;
+export const BOOST_MULTIPLIER = 1.55;
+export const BOOST_DRAIN_PER_SECOND = 0.45;
+export const BOOST_PAD_REFILL = 0.55;
+
+// Steering: how far the car slides sideways per second at full lock.
+export const STEER_SPEED = 2.6;
+
+// The seeded coastal course, so every run of the game drives the same road.
+export const TRACK_SEED = 20261202;
+
+// Camera height above the road and how far ahead the camera sits.
+export const CAMERA_HEIGHT = 1050;
+export const CAMERA_DEPTH = 1 / Math.tan(((100 / 2) * Math.PI) / 180);
+
+// Colours for the alternating road slices, the sand and the sea.
+export const COLORS = {
+  lightRoad: '#4a4a58',
+  darkRoad: '#444452',
+  lightRumble: '#ff5e7a',
+  darkRumble: '#f2f2f2',
+  lightSand: '#e8c98f',
+  darkSand: '#dfc184',
+  sea: '#1e7fa8',
+  deepSea: '#14648c',
+  skyTop: '#1b2a5e',
+  skyMid: '#ff7e5f',
+  skyLow: '#feb47b',
 };
 
-export const COLOURS = {
-  skyTop: '#7ec8f2',
-  skyMid: '#bfe6f7',
-  skyLow: '#ffe3a3',
-  sun: '#ffd94d',
-  mesaFar: '#c98d5f',
-  mesaNear: '#a96f45',
-  duneFar: '#e0a866',
-  duneNear: '#d18f4a',
-  sandTop: '#f2c078',
-  sandDeep: '#c07f36',
-  tyreTrack: '#8a5a28',
-  rock: '#7a6a5c',
-  cactus: '#3f8f4f',
-  cactusDark: '#2f703c',
-  flagPole: '#3a3a3a',
-  hudPanel: 'rgba(12, 20, 28, 0.72)',
-  hudText: '#ffffff',
-  hudAccent: '#ffd94d',
-  boostFull: '#37d67a',
-  boostLow: '#ff5a4d',
-};
-
-// The four cars on the grid. The player is always the orange rally car;
-// each rival has a distinct colour and a different way of racing.
+// The three AI rivals: name, car colour and cruising pace (fraction of top speed).
 export const RIVALS = [
-  {
-    name: 'ZARA',
-    colour: '#e23b3b',
-    body: '#c22f2f',
-    // Fast starter: jumps off the line, fades a little late on.
-    baseSpeed: 32.0,
-    startBoost: 1.09,
-    finishBoost: 0.97,
-  },
-  {
-    name: 'MILO',
-    colour: '#2f7fe2',
-    body: '#2563b8',
-    // Steady: the same pace all race, never rattled.
-    baseSpeed: 32.8,
-    startBoost: 1.0,
-    finishBoost: 1.0,
-  },
-  {
-    name: 'NOVA',
-    colour: '#8a4fd0',
-    body: '#6f3ab0',
-    // Strong finisher: saves it, then hunts everyone down on lap 3.
-    baseSpeed: 32.2,
-    startBoost: 0.96,
-    finishBoost: 1.1,
-  },
+  { name: 'MARA', color: '#ffcf3d', pace: 0.86 },
+  { name: 'KAI', color: '#37c8ff', pace: 0.82 },
+  { name: 'LUNA', color: '#c86bff', pace: 0.78 },
 ];
 
-export const PLAYER = {
-  name: 'YOU',
-  colour: '#ff8c1a',
-  body: '#e56f00',
-};
+export const PLAYER_COLOR = '#ff2e63';
+export const TRAFFIC_COLORS = ['#e8e8e8', '#9fb4c7', '#ff9f43', '#7ee081'];

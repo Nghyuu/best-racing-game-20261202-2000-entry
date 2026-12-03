@@ -1,0 +1,36 @@
+/* Neon Coast Rush — page chrome around the game canvas. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #0b0e1f;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+#game {
+  width: min(960px, 96vw);
+  height: auto;
+  display: block;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px #ff2e63, 0 0 42px rgba(255, 46, 99, 0.35);
+  background: #1b2a5e;
+}
+
+.hint {
+  margin: 0;
+  color: #9fb4c7;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
